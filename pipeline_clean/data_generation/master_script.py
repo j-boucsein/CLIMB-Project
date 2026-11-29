@@ -91,7 +91,14 @@ def get_box_paths(config_args):
     training_boxes_paths = [os.path.normpath(p) for p in training_boxes_paths]
     reference_boxes_paths = [os.path.normpath(p) for p in reference_boxes_paths]
 
-    return training_boxes_paths, reference_boxes_paths
+    # leave the held-out boxes out of training (to use one as reference, list it in extra_reference_boxes too)
+    held_out_boxes_paths = [os.path.normpath(p) for p in (config_args["training_boxes"].get("held_out_boxes") or [])]
+    unknown = [p for p in held_out_boxes_paths if p not in training_boxes_paths]
+    if unknown:
+        raise ValueError(f"held_out_boxes are not among the training boxes: {unknown}")
+    training_boxes_paths = [p for p in training_boxes_paths if p not in held_out_boxes_paths]
+
+    return training_boxes_paths, reference_boxes_paths, held_out_boxes_paths
 
 
 def main():
@@ -112,10 +119,10 @@ def main():
     random_seed = config_args["random_seed"]
 
     # get all box paths from config_args
-    training_boxes_paths, reference_boxes_paths = get_box_paths(config_args)
+    training_boxes_paths, reference_boxes_paths, held_out_boxes_paths = get_box_paths(config_args)
 
-    # Combine training and reference boxes paths
-    all_boxes_paths = training_boxes_paths + reference_boxes_paths
+    # Combine training and reference boxes paths (a box in both lists is only generated and stitched once)
+    all_boxes_paths = list(dict.fromkeys(training_boxes_paths + reference_boxes_paths))
     ""
     log_message = f"                Starting short spectra generation                 "
     write_log(log_file_path, log_message)
@@ -124,7 +131,11 @@ def main():
 
     log_message = f"Read {len(all_boxes_paths)} target boxes from config file."
     write_log(log_file_path, log_message)
-    
+
+    if held_out_boxes_paths:
+        log_message = f"Held out from training: {held_out_boxes_paths}"
+        write_log(log_file_path, log_message)
+
     # get redshifts from config_args
     redshifts = config_args["snapshot_redshifts"]
     
@@ -158,10 +169,14 @@ def main():
     log_message = f"Read data splits: {data_splits} from config file."
     write_log(log_file_path, log_message)
 
+    # random left margin per spectrum (default), or the same margin for all so that the box seams line up
+    random_left_margin = config_args.get("random_left_margin", True)
+    write_log(log_file_path, f"Read random_left_margin: {random_left_margin} from config file.")
+
     # generate long spectra for each box
     for box_path in all_boxes_paths:
         write_log(log_file_path, f"Stitching spectra for box: {box_path}")
-        _, long_spectra_hash = create_forest_spectra(box_path, wavelength_range_long_specs, redshifts, data_splits, save_spectra=True, seed=random_seed, log_path=log_file_path)
+        _, long_spectra_hash = create_forest_spectra(box_path, wavelength_range_long_specs, redshifts, data_splits, save_spectra=True, seed=random_seed, log_path=log_file_path, random_left_margin=random_left_margin)
 
     log_message = f"\n\n              Starting noise and masking                      "
     write_log(log_file_path, log_message)
@@ -183,6 +198,8 @@ def main():
 
     out_folder_base = config_args["out_path_base"]
     folder_name = f"dataset_wi{wavelength_range_train_min}{wavelength_range_train_max}_n{noise}{snr}_m{masking}"
+    if not random_left_margin:
+        folder_name += "_fixedmargin"
 
     # find new folder name
     out_folder_path = os.path.join(out_folder_base, folder_name)

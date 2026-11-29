@@ -25,6 +25,8 @@ STITCHING_VERSION = 3
 # ~10 px). On the left every spectrum gets a random margin from [EDGE_MARGIN_MIN, EDGE_MARGIN_MIN + length of the
 # first box), so that the box seams are not at the same pixels in every spectrum. On the right the margin is fixed.
 # Changing them changes the output, so increase STITCHING_VERSION.
+# With random_left_margin=False in create_forest_spectra every spectrum gets the fixed left margin EDGE_MARGIN_MIN, so
+# the box seams are at the same pixels in every spectrum (this setting is part of the hash, so no version bump needed).
 EDGE_MARGIN_MIN = 20
 EDGE_MARGIN_RIGHT = 20
 
@@ -368,7 +370,7 @@ def check_splits_disjoint(results):
 
 
 def hash_spectra_args(wavelength_range, redshifts_to_use,
-                      splits, Line_wavelength_restframe, seed=None, n_chars=16):
+                      splits, Line_wavelength_restframe, seed=None, random_left_margin=True, n_chars=16):
     """Hash of everything that influences the generated spectra, used as the file name so that
     cached spectra are only reused when all arguments are unchanged."""
 
@@ -380,6 +382,9 @@ def hash_spectra_args(wavelength_range, redshifts_to_use,
         "seed": None if seed is None else int(seed),
         "stitching_version": STITCHING_VERSION,
     }
+    # only added when switched off, so that the hashes of the default (random margin) spectra stay unchanged
+    if not random_left_margin:
+        args["random_left_margin"] = False
 
     return hashlib.sha256(json.dumps(args, sort_keys=True).encode()).hexdigest()[:n_chars]
 
@@ -393,6 +398,7 @@ def create_forest_spectra(
         save_spectra = False,
         seed = None,
         log_path = "logs/spectra_stitching.log",
+        random_left_margin = True,
     ):
     """ Create mock Lyman-alpha forest spectra on the SDSS-BOSS wavelength grid by stitching together
     simulated sightlines from the given redshifts, separately for each split.
@@ -414,6 +420,9 @@ def create_forest_spectra(
         save_spectra (bool): If True, save each split to forest_spectra_path(path, args_hash, split).
         seed (int): Seed for the random number generator.
         log_path (str): Path to the log file. Its directory must exist.
+        random_left_margin (bool): If True (default), every spectrum gets a random left margin, so that the box
+            seams are at different pixels in every spectrum. If False, all spectra get the left margin
+            EDGE_MARGIN_MIN, so the seams are at the same pixels in every spectrum.
 
     Returns:
         results (dict): Split name as key and a tuple (wave, flux, usage_records) as value, where wave is the 1D
@@ -426,7 +435,7 @@ def create_forest_spectra(
     """
 
     # hash the arguments to create a unique file name for the generated spectra
-    args_hash = hash_spectra_args(wavelength_range, redshifts_to_use, splits, Line_wavelength_restframe, seed)
+    args_hash = hash_spectra_args(wavelength_range, redshifts_to_use, splits, Line_wavelength_restframe, seed, random_left_margin)
 
     save_paths = {split: forest_spectra_path(path, args_hash, split) for split in splits}
 
@@ -456,6 +465,9 @@ def create_forest_spectra(
         write_log(log_path, message)
         margin_hi = idx_min + 1
     assert margin_hi > EDGE_MARGIN_MIN, (f"wl_min={wl_min} is closer than EDGE_MARGIN_MIN={EDGE_MARGIN_MIN} px to the start of the instrument grid.")
+    if not random_left_margin:
+        margin_hi = EDGE_MARGIN_MIN + 1  # only one possible margin: seams at the same pixels in every spectrum
+        write_log(log_path, f"random_left_margin=False: every spectrum gets the fixed left margin {EDGE_MARGIN_MIN} px.")
 
     # truncate master grid so that the largest left margin starts at index 0
     idx_start = idx_min - (margin_hi - 1)
@@ -517,6 +529,7 @@ def create_forest_spectra(
                                        "n_spectra": n_spectra,
                                        "seed": -1 if seed is None else int(seed),
                                        "stitching_version": STITCHING_VERSION,
+                                       "random_left_margin": bool(random_left_margin),
                                        "redshifts_to_use": np.asarray(redshifts_to_use, dtype=float)})
 
     return results, args_hash

@@ -210,7 +210,13 @@ def apply_noise_and_mask(gridpoint_path, outfile_path_base, splits, min_w, max_w
         i_min, i_max = find_closest_index(wave_sim, min_w), find_closest_index(wave_sim, max_w)
         wave_sim, flux_sim = wave_sim[i_min : i_max + 1], flux_sim[:, i_min : i_max + 1]
 
-        if (noise and noise_type=="realistic") or masking: # load sdss spectra
+        # SDSS spectra are needed for realistic noise or masks. Otherwise they are only filtered, so that
+        # inference has SDSS spectra that match this dataset (all pixels valid if unmasked, SNR >= snr if noisy)
+        sdss_needed = (noise and noise_type=="realistic") or masking
+
+        sdss_file_given = spectra_cache_file is not None and os.path.isfile(spectra_cache_file)
+
+        if sdss_file_given: # load sdss spectra
             # set number of min valid pixels
             if masking:
                 assert min_valid_pixels <= wave_sim.shape[0], f"The minimal number of valid pixels is set to {min_valid_pixels}, but the Spectra only have {wave_sim.shape[0]} Pixels"
@@ -228,17 +234,30 @@ def apply_noise_and_mask(gridpoint_path, outfile_path_base, splits, min_w, max_w
             _, sigma_F_sdss, mask_sdss, sdss_specs_hash = load_sdss_sigma_F(spectra_cache_file, wave_sim[0], wave_sim[-1], wave_sim.shape[0], n_valid_pixels_min=n_valid_pixels, max_sigma_f=max_sigma_f)
 
             if mask_sdss.shape[0] == 0:
-                raise ValueError(f"No SDSS spectrum passes the filters (min. {n_valid_pixels} valid pixels, "
-                                 f"mean sigma_F <= {max_sigma_f}) in {wave_sim[0]:.1f}-{wave_sim[-1]:.1f} A.")
+                if sdss_needed:
+                    raise ValueError(f"No SDSS spectrum passes the filters (min. {n_valid_pixels} valid pixels, "
+                                     f"mean sigma_F <= {max_sigma_f}) in {wave_sim[0]:.1f}-{wave_sim[-1]:.1f} A.")
+                print(f"Warning: no SDSS spectrum passes the filters (min. {n_valid_pixels} valid pixels, "
+                      f"mean sigma_F <= {max_sigma_f}) in {wave_sim[0]:.1f}-{wave_sim[-1]:.1f} A, "
+                      f"so inference will have no SDSS spectra for this dataset")
 
+        elif sdss_needed:
+            raise ValueError(f"spectra_cache_file is needed for realistic noise or masking, but {spectra_cache_file!r} is not a file")
+
+        else:
+            # no sdss spectra given and none needed
+            print(f"Warning: spectra_cache_file {spectra_cache_file!r} is not a file, so inference will have no SDSS spectra for this dataset")
+            sdss_specs_hash = None
+
+        if sdss_needed:
             # draw the SDSS spectra once, so noise and mask of each sim spectrum come from the same quasar
             n_sdss, n_sim = mask_sdss.shape[0], flux_sim.shape[0]
             replace = n_sdss < n_sim  # only reuse SDSS spectra if there are not enough of them
             sample_idx = rng.choice(n_sdss, size=n_sim, replace=replace)
 
         else:
-            # no infromation from sdss data used
-            sigma_F_sdss, mask_sdss, sdss_specs_hash, sample_idx = None, None, None, None
+            # no infromation from sdss data used for noise or masks
+            sigma_F_sdss, mask_sdss, sample_idx = None, None, None
 
         if noise:
             flux_sim = add_noise_to_spectra(flux_sim, noise_type, snr, sigma_F_sdss, sample_idx, rng)
