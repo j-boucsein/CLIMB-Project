@@ -142,7 +142,7 @@ def main():
     y_pred_sdss = y_pred_sdss*y_std + y_mean
     y_pred_sdss = y_pred_sdss.numpy()
 
-    make_corner_plot(y_pred_sdss, sdss_corner_path, True)
+    make_corner_plot(y_pred_sdss, sdss_corner_path, save_plot=True)  # no true values for real data, so no lines
 
     # predictions and true parameters of every reference box, for the comparison between the boxes below
     ref_predictions = {}
@@ -169,7 +169,7 @@ def main():
             lo, med, hi = np.percentile(pred, [16, 50, 84])
             print(f"    {name:8s} {med:.4f} [{lo:.4f}, {hi:.4f}]   true {true:.4f}")
 
-        make_corner_plot(y_pred_ref, ref_corner_path, True)
+        make_corner_plot(y_pred_ref, ref_corner_path, true_params=ref_box_y[0], save_plot=True)
 
         ref_predictions[box_name] = (y_pred_ref, ref_box_y[0])
 
@@ -182,7 +182,10 @@ def main():
     for box_name in list(ref_predictions)[1:]:
         y_pred_box, y_true_box = ref_predictions[box_name]
 
-        assert np.allclose(y_true_box, y_true_first), f"{box_name} and {first_name} have different cosmologies"
+        # only boxes with the same cosmology can be compared this way (e.g. a held-out training box is skipped)
+        if not np.allclose(y_true_box, y_true_first):
+            print(f"{box_name} has a different cosmology than {first_name}, not compared")
+            continue
 
         print(f"Difference of the medians, {box_name} - {first_name}, and scatter between spectra "
               f"(half of the 16th to 84th percentile range of {first_name})")

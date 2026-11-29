@@ -6,7 +6,8 @@ import corner
 import numpy as np
 
 
-def make_corner_plot(y_pred, save_path, save_plot=True, show_plot=True):
+def make_corner_plot(y_pred, save_path, true_params=None, save_plot=True, show_plot=True):
+    # true_params: (Omega_m, Omega_b, Omega_L, h) of the simulated box, drawn as black lines; None (e.g. SDSS) draws no lines
     # Your inferred samples
     samples = y_pred  # shape (N, 4)
 
@@ -18,9 +19,6 @@ def make_corner_plot(y_pred, save_path, save_plot=True, show_plot=True):
         r"$\hat{\Omega}_{\Lambda}$",
         r"$\hat{h}$"
     ]
-
-    # Planck values
-    planck = np.array([0.3089, 0.0486, 0.6911, 0.6774])  # these are the values used in tng, not directly taken from planck
 
     # Global matplotlib style tweaks (very Planck-y)
     style = {
@@ -52,17 +50,17 @@ def make_corner_plot(y_pred, save_path, save_plot=True, show_plot=True):
 
     axes = np.array(fig.axes).reshape((4, 4))
 
-    # Overlay Planck constraints
-    for i in range(4):
+    # Overlay the true parameters of the box
+    for i in range(4 if true_params is not None else 0):
         # Diagonal: 1D constraints
         ax = axes[i, i]
-        ax.axvline(planck[i], color="black", lw=2)
+        ax.axvline(true_params[i], color="black", lw=2)
 
-        # Off-diagonal: Planck crosshairs
+        # Off-diagonal: true-value crosshairs
         for j in range(i):
             ax = axes[i, j]
-            ax.axvline(planck[j], color="black", lw=1)
-            ax.axhline(planck[i], color="black", lw=1)
+            ax.axvline(true_params[j], color="black", lw=1)
+            ax.axhline(true_params[i], color="black", lw=1)
 
     # Define tighter limits (tune as needed). They cover the whole range of the training labels
     # (Omega_m 0.16-0.47, Omega_b 0.02-0.10, Omega_L 0.53-0.84)
